@@ -3,7 +3,7 @@ namespace Terrakube;
 internal static class Sample
 {
     public static readonly Project[] Projects = new string[] { "app-services", "drift-detection", "eks-platform", "finops-workloads", "platform-data", "platform-foundation", "sandbox-chaos", "Unassigned workspaces" }
-        .Select((name, i) => new Project(i == 7 ? "simple" : "demo", i == 7 ? "simple" : "simple-aws-emulator", i.ToString(), name)).ToArray();
+        .Select((name, i) => new Project(i == 7 ? "simple" : "demo", i == 7 ? "simple" : "simple-aws-emulator", i == 7 ? "unassigned" : i.ToString(), name)).ToArray();
 
     public static Snapshot Snapshot()
     {
@@ -14,7 +14,7 @@ internal static class Sample
             R(6,"08-chaos-plan-fail",20,"Failed"),
             R(1,"14-drift-scheduled-custom",19,"Completed",new(0,0,0)) with{Drift="clean"},
             R(3,"07-finops-cost-demo",18,"Completed",new(6,0,0)),
-            R(4,"04-platform-rds",17,"Queued"),
+            R(4,"04-platform-rds",17,"Queued") with { Compliance = "Unknown" },
             R(4,"02-platform-storage",16,"Completed",new(4,0,0)),
             R(0,"06-app-ec2-service",15,"Completed",new(2,0,0)),
             R(0,"03-app-workload",14,"Completed",new(4,0,0)),
@@ -26,5 +26,5 @@ internal static class Sample
             R(6,"11-chaos-approval-gate",0,"Never executed"),R(7,"sample_simple",0,"Never executed")
         ], []);
     }
-    public static Details Context(Run r) => new(r.PolicyAlert ? "FAILED" : "PASSED", r.Id == "18" ? "USD 120.00 → 165.20 / mo   (+45.20)" : null);
+    public static Details Context(Run r) => new(r.Active ? "No result" : r.PolicyAlert ? "FAILED" : "PASSED", r.Id == "18" ? "USD 120.00 → 165.20 / mo   (+45.20)" : null);
 }

@@ -158,6 +158,8 @@ internal sealed partial class Panel
             Source = Imaging.CreateBitmapSourceFromHIcon(tray.Icon!.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions())
         };
         var bar = new DockPanel { Margin = new Thickness(0, 2, 0, 9) };
+        logo.ToolTip = "Badge counts failed runs and pending approvals";
+        AutomationProperties.SetName(logo, $"{badges} failed runs or pending approvals");
         bar.Children.Add(back ? Tool("\uE72B", "Back", Back) : logo);
         var tools = new StackPanel { Orientation = Orientation.Horizontal };
         tools.Children.Add(Tool("\uE718", pinned ? "Unpin" : "Pin above other windows", () => { pinned = !pinned; Draw(); }, pinned));
@@ -171,6 +173,12 @@ internal sealed partial class Panel
         if (note != "") top.Children.Add(Box(Text(note, 12, Tone("Paused"), false, true)));
         var root = new DockPanel { Margin = new Thickness(12) };
         DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
+        if (editing && Connected)
+        {
+            var done = Btn(operation == null ? "Done" : "Cancel request", Back, true);
+            DockPanel.SetDock(done, Dock.Bottom);
+            root.Children.Add(done);
+        }
         if (!editing && Connected)
         {
             var refresh = Btn(operation != null ? "Checking…" : "↻  Refresh", () => _ = Refresh());
@@ -210,7 +218,9 @@ internal sealed partial class Panel
                 scopes[p.OrgId] = p.Org + " / All projects";
                 scopes[p.Key] = p.Org + " / " + p.Name;
             }
-            body.Children.Add(Picker(scopes, scope, x => { scope = x; filter = ""; page = 0; Draw(); }));
+            var picker = Picker(scopes, scope, x => { scope = x; filter = ""; page = 0; Draw(); });
+            AutomationProperties.SetName(picker, "Activity scope");
+            body.Children.Add(picker);
             list = list.Where(r => r.Id != null && (scope == "" || r.Project.Key == scope || r.Project.OrgId == scope));
         }
         var rows = list.ToList();
@@ -219,8 +229,15 @@ internal sealed partial class Panel
         body.Children.Add(Columns(keys.Select(key =>
         {
             var color = Tone(key switch { "Approval" => "Awaiting approval", "In progress" => "Running", "Drift alerts" => "Drifted", _ => key });
-            return Btn(Stack(Text(rows.Count(r => Matches(r, key)).ToString(), 21, color, true), Hint(key)), key, () => Toggle(key), filter == key);
+            var count = rows.Count(r => Matches(r, key));
+            var active = filter == key;
+            var label = active ? "Clear filter" : "Filter by";
+            var indicator = Text(active ? "✓" : "›", 18, Accent, true);
+            return Btn(Pair(Stack(Text(count.ToString(), 20, color, true), Text(key, 12, Ink, true)), indicator),
+                $"{label} {key} · {count}", () => Toggle(key), active);
         }).ToArray()));
+        if (keys.Contains("In progress") && rows.Any(r => r.Active))
+            body.Children.Add(Hint($"In progress · {rows.Count(r => r.Status == "Running")} running · {rows.Count(r => r.Status == "Queued")} queued"));
         if (attention) body.Children.Add(Columns(new[] { "Policy", "Paused" }.Select(key => Btn(key + " · " + rows.Count(r => Matches(r, key)), () => Toggle(key), filter == key)).ToArray()));
         if (filter != "")
         {
@@ -240,8 +257,17 @@ internal sealed partial class Panel
         }
         else if (tab == "Projects")
         {
-            body.Children.Add(Heading("Projects · " + settings.Watch.Count));
-            Paginate(body, settings.Watch, 7, p => ProjectButton(p, rows.Where(r => r.Project.Key == p.Key).ToList()));
+            var visible = settings.Watch;
+            if (hideEmpty && updated != null)
+            {
+                var withRuns = rows.Where(r => r.Id != null).Select(r => r.Project.Key).ToHashSet();
+                visible = settings.Watch.Where(p => withRuns.Contains(p.Key) || snapshot.Problems.ContainsKey(p.Key)).ToList();
+            }
+            var total = hideEmpty ? $"{visible.Count} of {settings.Watch.Count}" : settings.Watch.Count.ToString();
+            body.Children.Add(Pair(Heading("Projects · " + total),
+                Check("Hide projects with no runs", hideEmpty, value => { hideEmpty = value; page = 0; Draw(); })));
+            if (visible.Count == 0) body.Children.Add(Box(Hint("No runs yet. Clear the checkbox to see all projects.")));
+            Paginate(body, visible, 7, p => ProjectButton(p, rows.Where(r => r.Project.Key == p.Key).ToList()));
             var recent = rows.Where(r => r.Id != null).Take(3).ToList();
             if (recent.Count > 0) body.Children.Add(Pair(Heading("Recent runs"), Btn("View all ›", () => Home("Activity"))));
             foreach (var r in recent) body.Children.Add(RunButton(r));
@@ -254,7 +280,7 @@ internal sealed partial class Panel
         }
         else body.Children.Add(Heading("Latest run per workspace"));
         if (rows.Count == 0) body.Children.Add(Box(Hint("No matching workspaces.")));
-        Paginate(body, rows, 7, RunButton);
+        Paginate(body, rows, 6, RunButton);
     }
     void Paginate<T>(StackPanel body, List<T> list, int size, Func<T, UIElement> make)
     {
@@ -271,11 +297,13 @@ internal sealed partial class Panel
     }
     UIElement ProjectButton(Project p, List<Run> list)
     {
-        var name = Stack(Text(p.Name, 13, Ink, true));
-        if (settings.Watch.Any(x => x.OrgId != p.OrgId)) name.Children.Add(Hint(p.Org));
+        var unassigned = p.Id == "unassigned";
+        var name = Stack(Text(unassigned ? p.Org : p.Name, 13, Ink, true));
+        if (unassigned) name.Children.Add(Hint(p.Name));
+        else if (settings.Watch.Any(x => x.OrgId != p.OrgId)) name.Children.Add(Hint(p.Org));
         if (snapshot.Problems.TryGetValue(p.Key, out var issue)) return Box(Pair(name, Text(issue, 12, Tone("Paused"))));
         var info = new StackPanel { Orientation = Orientation.Horizontal };
-        if (list.Any(r => r.DriftAlert)) info.Children.Add(Badge("Drifted"));
+        if (list.Any(r => r.DriftAlert)) info.Children.Add(Badge(list.Any(r => r.Paused) ? "Paused" : "Drifted"));
         var meter = new Grid { Width = 62, Height = 6, Margin = new Thickness(6) };
         foreach (var g in list.GroupBy(r => r.Status).OrderBy(g => g.Min(r => r.Priority)))
         {
@@ -285,7 +313,7 @@ internal sealed partial class Panel
             meter.Children.Add(rect);
         }
         info.Children.Add(meter);
-        var first = list.OrderBy(r => r.Priority).FirstOrDefault()?.Status;
+        var first = list.OrderBy(r => r.Id == null).ThenBy(r => r.Priority).FirstOrDefault()?.Status;
         var text = first switch { null => updated == null ? "Loading" : "Empty", "Never executed" => "No runs", "Awaiting approval" => "Waiting", _ => first };
         info.Children.Add(Text((first != null && first != "Never executed" ? list.Count(r => r.Status == first) + " " : "") + text + "  ›", 12, Tone(first ?? ""), true));
         return Btn(Pair(name, info), p.Org + " / " + p.Name, () => { project = p; returnPage = page; page = 0; Draw(); });
@@ -322,11 +350,23 @@ internal sealed partial class Panel
         if (r.Id != null && !(r.Drift == "drifted" && r.DriftChanges != null && r.DriftJob == r.Id && r.DriftChanges == r.Plan))
         {
             c.Add(Heading("Terraform plan"));
-            c.Add(r.Plan != null ? Plan(r.Plan) : Hint("Plan summary unavailable"));
+            c.Add(r.Plan != null ? Plan(r.Plan) : Hint(r.Status switch
+            {
+                "Queued" => "Waiting for execution",
+                "Running" => "Waiting for plan results",
+                _ => "Plan summary unavailable"
+            }));
         }
         c.Add(Heading("Governance"));
-        if (r.Id != null) c.Add(Box(Pair(Text("Run policy"), Badge(details?.Policy ?? "Loading…"))));
-        c.Add(Box(Pair(Text("Workspace compliance"), Badge(r.Compliance))));
+        if (r.Id != null)
+        {
+            var policy = details?.Policy;
+            if (r.Active && policy is null or "No result")
+                policy = r.Status == "Queued" ? "Waiting for execution" : "Pending";
+            c.Add(Box(Pair(Text("Run policy"), Badge(policy ?? "Loading…"))));
+        }
+        var compliance = r.Compliance.Equals("Unknown", StringComparison.OrdinalIgnoreCase) ? "Not reported" : r.Compliance;
+        c.Add(Box(Pair(Text("Workspace compliance"), Badge(compliance))));
         if (details?.Cost != null)
         {
             c.Add(Heading("Infracost · monthly estimate")); c.Add(Box(Text(details.Cost, 14, Ink, true, true)));

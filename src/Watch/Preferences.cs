@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.IO;
@@ -45,13 +46,15 @@ internal sealed partial class Panel
         {
             c.Add(Heading("Connect to Terrakube"));
             c.Add(Text("Sign in with your browser using the Terraform / OpenTofu CLI login. Choose a short lifetime. The token may carry your full account permissions.", 13, Soft, false, true));
-            var address = Input(settings.Endpoint);
-            var ui = Input(settings.Web);
+            var address = Input(draftAddress ?? settings.Endpoint);
+            var ui = Input(draftWeb ?? settings.Web);
+            AutomationProperties.SetName(address, "HTTPS API base");
+            AutomationProperties.SetName(ui, "HTTPS web UI base");
             address.IsEnabled = ui.IsEnabled = !signingIn;
             c.Add(Heading("HTTPS API base · include /api on shared hosts")); c.Add(address);
             c.Add(Heading("HTTPS web UI base · optional on shared hosts")); c.Add(ui);
             if (signingIn) c.Add(Btn("Cancel sign-in", () => operation?.Cancel()));
-            else c.Add(Btn("Sign in with browser  ↗", () => _ = SignIn(address.Text, ui.Text), true));
+            else c.Add(Btn(draftAddress == null ? "Sign in with browser  ↗" : "Retry sign-in  ↗", () => _ = SignIn(address.Text, ui.Text), true));
             c.Add(Text("The token stays in Windows Credential Manager for this logon session.", 12, Soft, false, true));
             if (!signingIn) c.Add(Btn("Open offline demo", () =>
             {
@@ -90,8 +93,27 @@ internal sealed partial class Panel
         foreach (var p in projects) orgs[p.OrgId] = p.Org;
         var choices = new StackPanel();
         var searchBox = Input(search);
+        AutomationProperties.SetName(searchBox, "Find organizations or projects");
         var count = Hint("");
+        var available = catalog.Select(p => p.Key).ToHashSet();
         int index = 0;
+        void SetMatches(List<Project> matches, bool watch)
+        {
+            var keys = matches.Select(p => p.Key).ToHashSet();
+            if (watch)
+            {
+                var selected = settings.Watch.Select(p => p.Key).ToHashSet();
+                settings.Watch.AddRange(matches.Where(p => available.Contains(p.Key) && selected.Add(p.Key)));
+            }
+            else
+            {
+                settings.Watch.RemoveAll(p => keys.Contains(p.Key));
+                projects.RemoveAll(p => keys.Contains(p.Key) && !available.Contains(p.Key));
+            }
+            dirty = true;
+            Save();
+            Fill();
+        }
         void Fill()
         {
             heading.Text = "Watchlist · " + settings.Watch.Count + " selected";
@@ -100,10 +122,18 @@ internal sealed partial class Panel
             var matches = projects.Where(p => (organization == "" || organization == p.OrgId) &&
                 (!only || selected.Contains(p.Key)) && (p.Org + " " + p.Name).Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
             index = Math.Clamp(index, 0, Math.Max(0, (matches.Count - 1) / 6));
-            count.Text = $"{matches.Count} matches";
+            count.Text = $"{matches.Count} " + (matches.Count == 1 ? "match" : "matches");
+            var select = Btn($"Select all ({matches.Count})", () => SetMatches(matches, true));
+            var clear = Btn("Clear matching", () => SetMatches(matches, false));
+            select.ToolTip = "Select all available matches across every page";
+            clear.ToolTip = "Remove all matching selections across every page";
+            select.IsEnabled = matches.Any(p => available.Contains(p.Key) && !selected.Contains(p.Key));
+            clear.IsEnabled = matches.Any(p => selected.Contains(p.Key));
+            choices.Children.Add(Columns(select, clear));
+            if (matches.Count == 0) choices.Children.Add(Box(Hint(only ? "No selected projects match these filters." : "No matching projects.")));
             foreach (var p in matches.Skip(index * 6).Take(6))
             {
-                bool missing = !catalog.Any(item => item.Key == p.Key);
+                bool missing = !available.Contains(p.Key);
                 var toggle = Check(p.Name, selected.Contains(p.Key), b =>
                 {
                     settings.Watch.RemoveAll(item => item.Key == p.Key);
@@ -112,7 +142,14 @@ internal sealed partial class Panel
                     dirty = true; Save(); Fill();
                 });
                 toggle.ToolTip = p.Org + " / " + p.Name;
-                choices.Children.Add(Box(Stack(toggle, Hint(p.Org + (missing ? " · Unavailable · uncheck to remove" : "")))));
+                toggle.Content = Text(p.Name);
+                AutomationProperties.SetName(toggle, p.Org + " / " + p.Name);
+                var org = Hint(p.Org);
+                org.MaxWidth = 145;
+                var row = Pair(toggle, org);
+                var card = Box(missing ? Stack(row, Hint("Unavailable · uncheck to remove")) : row);
+                card.Padding = new Thickness(6, 2, 8, 2);
+                choices.Children.Add(card);
             }
             if (matches.Count > 6)
             {
@@ -122,13 +159,14 @@ internal sealed partial class Panel
                 choices.Children.Add(Columns(prev, Hint($"Page {index + 1} / {(matches.Count + 5) / 6}"), more));
             }
         }
-        c.Add(Picker(orgs, organization, x => { organization = x; index = 0; Fill(); }));
+        var orgPicker = Picker(orgs, organization, x => { organization = x; index = 0; Fill(); });
+        AutomationProperties.SetName(orgPicker, "Organization");
+        c.Add(orgPicker);
         c.Add(Hint("Find organizations or projects"));
         c.Add(searchBox);
         searchBox.TextChanged += (_, _) => { search = searchBox.Text.Trim(); index = 0; Fill(); };
         c.Add(Pair(Check("Selected only", only, b => { only = b; index = 0; Fill(); }), count));
         c.Add(choices); Fill();
-        c.Add(Btn(operation == null ? "Done" : "Cancel request", Back, true));
     }
 
     // Exercise the actual published WPF controls with isolated, deterministic sample data.
@@ -161,9 +199,12 @@ internal sealed partial class Panel
         Home("Attention"); Capture("attention");
         Toggle("Drift alerts"); Capture("drift");
         Home("Activity"); Capture("activity");
+        _ = Inspect(snapshot.Runs.Single(r => r.Status == "Queued")); Capture("queued");
+        Back();
         Home("Projects"); project = settings.Watch[1]; Draw(); Capture("workspaces");
         _ = Inspect(snapshot.Runs.First(r => r.Id == "18")); Capture("cost");
         Home("Projects"); settings.Dark = true; Edit(); Capture("settings");
         Back(); Capture("dark");
+        TestControls();
     }
 }

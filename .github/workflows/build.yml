@@ -29,7 +29,7 @@ jobs:
           if (!$process.WaitForExit(60000)) { throw 'Application startup timed out' }
           if (Test-Path smoke-error.txt) { Get-Content smoke-error.txt }
           if ($process.ExitCode -ne 0) { throw "Desktop smoke test failed ($($process.ExitCode))" }
-          if ((Get-ChildItem screens\*.png).Count -ne 8) { throw 'Missing screenshots' }
+          if ((Get-ChildItem screens\*.png).Count -ne 9) { throw 'Missing screenshots' }
           $hash = (Get-FileHash .\dist\TerrakubeWatch.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  TerrakubeWatch.exe" | Set-Content dist\SHA256SUMS -Encoding ascii
       - uses: actions/upload-artifact@v7

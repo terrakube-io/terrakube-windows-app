@@ -13,6 +13,13 @@ foreach (var bad in new[] { "http://localhost", "https://user@example.test", url
     try { Api.Endpoint(bad); throw new Exception("Invalid URL accepted"); } catch (Problem) { }
 }
 Check(Api.Web(url, "") == origin);
+const string localApi = "https://terrakube-api.localhost";
+var dns = Problem.Explain(new HttpRequestException(HttpRequestError.NameResolutionError), localApi);
+Check(dns.Contains("terrakube-api.localhost") && dns.Contains("127.0.0.1"));
+Check(!Problem.Explain(new HttpRequestException(HttpRequestError.NameResolutionError), url).Contains("127.0.0.1"));
+Check(Problem.Explain(new HttpRequestException(HttpRequestError.SecureConnectionError), url).Contains("certificate"));
+Check(Problem.Explain(new HttpRequestException(HttpRequestError.ConnectionError), url).Contains("port"));
+Check(Problem.Explain(new Problem("Invalid URL"), localApi) == "Invalid URL");
 Check(Login.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
 var ct = timeout.Token;

@@ -12,7 +12,7 @@ internal static class Program
     public static int Main(string[] args)
     {
         bool smoke = args.Contains("--smoke-test"), demo = smoke || args.Contains("--demo");
-        using var mutex = new Mutex(true, @"Local\TerrakubeWatch" + (demo ? ".demo" : ""), out var first);
+        using var mutex = new Mutex(true, @"Local\TerrakubeWatch" + (smoke ? ".smoke" : demo ? ".demo" : ""), out var first);
         if (!first)
         {
             MessageBox.Show("Terrakube Watch is already running. Look for the purple cube in the notification area.");
@@ -61,7 +61,8 @@ internal sealed partial class Panel : Window
     CancellationTokenSource? operation, detail;
     bool pinned, editing, exiting, dirty, signingIn;
     string note = "", tab = "Projects", filter = "", search = "", organization = "", scope = "";
-    bool only;
+    bool only, hideEmpty;
+    string? draftAddress, draftWeb;
     int page;
     Project? project;
     Run? run;
@@ -192,6 +193,7 @@ internal sealed partial class Panel : Window
             try { Vault.Clear(settings.Endpoint); } catch (Problem p) { reason = p.Message; }
         }
         snapshot = new([], []); catalog = []; updated = null; next = DateTimeOffset.MaxValue;
+        draftAddress = draftWeb = null;
         note = reason; dirty = false; editing = true; Home("Projects");
         if (notify) Notify(note);
     }
@@ -199,20 +201,23 @@ internal sealed partial class Panel : Window
     async Task SignIn(string address, string web)
     {
         if (operation != null) return;
+        draftAddress = address;
+        draftWeb = web;
         using var task = operation = new CancellationTokenSource();
         try
         {
             var endpoint = Api.Endpoint(address.Trim());
             var ui = Api.Web(endpoint, web.Trim());
-            if (settings.Endpoint != endpoint) settings.Watch.Clear();
-            settings.Endpoint = endpoint; settings.Web = ui;
             signingIn = true; note = "Finish sign-in in your browser."; Draw();
             var grant = await Login.Start(endpoint, href => Process.Start(new ProcessStartInfo(href) { UseShellExecute = true }), task.Token);
             if (task.IsCancellationRequested) return;
             Vault.Store(endpoint, grant);
+            if (settings.Endpoint != endpoint) settings.Watch.Clear();
+            settings.Endpoint = endpoint; settings.Web = ui;
+            draftAddress = draftWeb = null;
             session = grant; api = new Api(endpoint, grant.Token); note = ""; Save();
         }
-        catch (Exception e) { if (operation == task) note = Problem.Explain(e); }
+        catch (Exception e) { if (operation == task) note = Problem.Explain(e, address.Trim()); }
         finally { if (operation == task) { operation = null; signingIn = false; if (!exiting) Draw(); } }
         if (Connected && !exiting) { dirty = true; ShowPanel(); await LoadCatalog(); }
     }
@@ -241,7 +246,7 @@ internal sealed partial class Panel : Window
             organization = "";
         }
         catch (Problem p) when (p.Code == 401 && operation == task) { SignOut(p.Message, true); }
-        catch (Exception e) { if (operation == task) note = Problem.Explain(e); }
+        catch (Exception e) { if (operation == task) note = Problem.Explain(e, settings.Endpoint); }
         finally { if (operation == task) { operation = null; if (!exiting) Draw(); } }
     }
 
@@ -273,7 +278,7 @@ internal sealed partial class Panel : Window
             }
         }
         catch (Problem p) when (p.Code == 401 && operation == task) { SignOut(p.Message, true); }
-        catch (Exception e) { if (operation == task) note = Problem.Explain(e); }
+        catch (Exception e) { if (operation == task) note = Problem.Explain(e, settings.Endpoint); }
         finally
         {
             if (operation == task)
@@ -304,7 +309,12 @@ internal sealed partial class Panel : Window
         {
             if (!task.IsCancellationRequested)
             {
-                details = new(e is Problem { Code: 403 } ? "Access denied (403)" : "Unavailable");
+                details = new(e switch
+                {
+                    Problem { Code: 403 } => "Access denied (403)",
+                    Problem { Code: 404 } when item.Active => "No result",
+                    _ => "Unavailable"
+                });
                 if (e is Problem { Code: 403 }) Notify("Run details denied (403).");
             }
         }

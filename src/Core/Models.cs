@@ -83,11 +83,27 @@ internal static class Json
 public class Problem(string message, int code = 0) : Exception(message)
 {
     public int Code { get; } = code;
-    public static string Explain(Exception e) => e switch
+    public static string Explain(Exception e, string? endpoint = null)
     {
-        Problem p => p.Message,
-        OperationCanceledException => "Request cancelled or timed out.",
-        HttpRequestException => "Cannot reach Terrakube. Check your HTTPS address, network and certificate trust.",
-        _ => "Unexpected response or local error. Check settings and retry."
-    };
+        if (e is HttpRequestException http && Uri.TryCreate(endpoint, UriKind.Absolute, out var uri))
+        {
+            var host = uri.Host;
+            return http.HttpRequestError switch
+            {
+                HttpRequestError.NameResolutionError => $"Windows couldn’t find {host}. " +
+                    (host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+                        ? "Check that the local name resolves to 127.0.0.1 in Windows."
+                        : "Check the hostname, DNS and VPN connection."),
+                HttpRequestError.SecureConnectionError => $"HTTPS failed for {host}. Check the certificate name, expiry and trust in Windows.",
+                _ => $"Cannot reach {uri.Authority}. Check the server, port and network connection."
+            };
+        }
+        return e switch
+        {
+            Problem p => p.Message,
+            OperationCanceledException => "Request cancelled or timed out.",
+            HttpRequestException => "Cannot reach Terrakube. Check your HTTPS address, network and certificate trust.",
+            _ => "Unexpected response or local error. Check settings and retry."
+        };
+    }
 }
