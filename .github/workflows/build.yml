@@ -1,0 +1,64 @@
+name: Windows build
+on:
+  push:
+    branches: ['**']
+    tags: ['v*.*.*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test API and browser login
+        run: dotnet run --project tests -c Release
+      - name: Publish standalone Windows x64 executable
+        run: dotnet publish src/Watch -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o dist
+      - name: Launch and render the packaged dashboard
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath .\dist\TerrakubeWatch.exe -ArgumentList '--smoke-test' -PassThru
+          if (!$process.WaitForExit(60000)) { throw 'Application startup timed out' }
+          if (Test-Path smoke-error.txt) { Get-Content smoke-error.txt }
+          if ($process.ExitCode -ne 0) { throw "Desktop smoke test failed ($($process.ExitCode))" }
+          if ((Get-ChildItem screens\*.png).Count -ne 8) { throw 'Missing screenshots' }
+          $hash = (Get-FileHash .\dist\TerrakubeWatch.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  TerrakubeWatch.exe" | Set-Content dist\SHA256SUMS -Encoding ascii
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TerrakubeWatch-win-x64
+          path: |
+            dist/TerrakubeWatch.exe
+            dist/SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Windows-screenshots
+          path: screens/*.png
+          if-no-files-found: error
+  release:
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: TerrakubeWatch-win-x64
+      - name: Verify and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum --check SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Terrakube Watch for Windows $TAG" TerrakubeWatch.exe SHA256SUMS
