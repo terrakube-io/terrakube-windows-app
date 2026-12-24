@@ -2,6 +2,12 @@
 
 A Windows 11 x64 tray application for following Terrakube projects, reviewing infrastructure drift and opening the right job in your browser. Native C# and WPF, packaged as a self-contained .NET 10 executable.
 
+| Projects | Attention | Activity |
+|:---:|:---:|:---:|
+| ![Watched projects and workspace status bars](docs/screenshots/projects.png) | ![Policy, failure, approval and drift alerts](docs/screenshots/attention.png) | ![Recent runs with plan changes](docs/screenshots/activity.png) |
+
+These screenshots were rendered by the packaged Windows application in offline demo mode. They show synthetic data.
+
 ## Try the preview
 
 1. In [Windows build](https://github.com/terrakube-io/terrakube-windows-app/actions/workflows/build.yml), open a successful run on `main` and download **TerrakubeWatch-win-x64** under **Artifacts**. Sign in to GitHub with access to this repository. Extract the ZIP into a permanent folder. [Tagged releases](https://github.com/terrakube-io/terrakube-windows-app/releases) also include the EXE and SHA256SUMS when available.
@@ -45,6 +51,16 @@ If your devcontainer is on another machine, `.localhost` on the laptop points at
 - **Attention** highlights failures, approval requests, non-compliant workspaces, drift and paused checks. Filters can overlap. A successful check can still detect drift.
 - **Activity** lists the newest available job for each workspace, ordered by creation time. Narrow it to an organization or project. Open a run for plan changes, compliance, policy and optional Infracost details.
 - **Open run in Terrakube** launches the exact run in the browser. Approvals and changes happen in Terrakube. This client only monitors infrastructure.
+
+### Explore the demo
+
+| Drift workspaces | Drift alerts | Infracost and policy |
+|:---:|:---:|:---:|
+| ![Workspace list for the drift project](docs/screenshots/workspaces.png) | ![Paused checks and a successful job with drift](docs/screenshots/drift.png) | ![Sample monthly estimate and run policy](docs/screenshots/cost.png) |
+
+| Dark dashboard | Watchlist settings |
+|:---:|:---:|
+| ![Dark project overview](docs/screenshots/dark.png) | ![Organization, project search and notification settings](docs/screenshots/settings.png) |
 
 ## Session and troubleshooting
 
