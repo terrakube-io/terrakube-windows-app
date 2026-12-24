@@ -131,7 +131,7 @@ internal sealed partial class Panel
             if (operation != null) { operation.Cancel(); return; }
             if (!Connected) { Hide(); return; }
             editing = false; Save(); Home("Projects"); Schedule();
-            if (dirty || updated == null) { dirty = false; _ = Refresh(); }
+            if (dirty || updated == null) { dirty = false; snapshot = new([], []); updated = null; _ = Refresh(); }
         }
         else if (run != null) { detail?.Cancel(); run = null; Draw(); }
         else if (filter != "") { filter = ""; page = 0; Draw(); }
@@ -162,7 +162,7 @@ internal sealed partial class Panel
         var tools = new StackPanel { Orientation = Orientation.Horizontal };
         tools.Children.Add(Tool("\uE718", pinned ? "Unpin" : "Pin above other windows", () => { pinned = !pinned; Draw(); }, pinned));
         if (!editing) tools.Children.Add(Tool("\uE713", "Settings", Edit));
-        tools.Children.Add(Tool("\uE711", "Hide to tray", Hide));
+        tools.Children.Add(Tool("\uE711", "Hide to tray", HidePanel));
         DockPanel.SetDock(tools, Dock.Right); bar.Children.Add(tools);
         bar.Children.Add(Stack(Text(title, 16, Ink, true), Hint(demo ? "Offline demo · sample data" : editing ? "Connection and monitoring" : org)));
         top.Children.Add(bar);
@@ -184,7 +184,7 @@ internal sealed partial class Panel
         else if (settings.Watch.Count == 0) body.Children.Add(Btn("Choose projects in Settings", Edit));
         else Overview(body);
         root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        Content = root;
+        Content = new Border { Background = Sheet, Child = root };
     }
 
     static bool Matches(Run r, string key) => key switch
@@ -294,7 +294,7 @@ internal sealed partial class Panel
     {
         var title = Text(r.Workspace, 13, Ink, true);
         var status = tab == "Attention" ? r.Alert : r.Status;
-        var meta = string.Join(" · ", new[] { r.Id == null ? "" : "#" + r.Id, project == null ? r.Project.Name : "", status != r.Status ? r.Status : "" }.Where(t => t != ""));
+        var meta = string.Join(" · ", new[] { r.Id == null ? "" : "#" + r.Id, project == null ? settings.Watch.Any(p => p.OrgId != r.Project.OrgId) ? r.Project.Org + " / " + r.Project.Name : r.Project.Name : "", status != r.Status ? r.Status : "" }.Where(t => t != ""));
         var row = Stack(Pair(title, Badge(status)), Pair(Hint(meta), Hint(r.Age)));
         if (r.Paused) row.Children.Add(Text(PauseReason(r), 12, Tone("Paused")));
         if (r.Drift == "drifted") row.Children.Add(Text("Drift detected  " + r.DriftChanges, 12, Tone("Drifted")));

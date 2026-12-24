@@ -72,6 +72,10 @@ internal sealed partial class Panel : Window
 
     public Panel(bool offline)
     {
+        Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/Controls.xaml", UriKind.Absolute)
+        });
         demo = offline;
         settings = demo ? new Settings { Watch = Sample.Projects.Take(7).ToList() } : Settings.Load();
         Title = demo ? "Terrakube Watch · Demo" : "Terrakube Watch";
@@ -84,7 +88,7 @@ internal sealed partial class Panel : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         SizeChanged += (_, _) => Position();
         Deactivated += (_, _) => { if (!pinned && !editing) Hide(); };
-        Closing += (_, e) => { if (!exiting) { e.Cancel = true; Hide(); } };
+        Closing += (_, e) => { if (!exiting) { e.Cancel = true; HidePanel(); } };
         PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { Back(); e.Handled = true; } };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Show dashboard", null, (_, _) => ShowPanel());
@@ -93,7 +97,7 @@ internal sealed partial class Panel : Window
         if (!demo) menu.Items.Add("Sign out", null, (_, _) => SignOut("Signed out."));
         menu.Items.Add("Exit", null, (_, _) => Exit());
         tray.ContextMenuStrip = menu;
-        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) { if (IsVisible) Hide(); else ShowPanel(); } };
+        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) { if (IsVisible) HidePanel(); else ShowPanel(); } };
         tray.MouseDoubleClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left && !demo && Connected) Open(settings.Web); };
         tray.BalloonTipClicked += (_, _) => { Home("Attention"); ShowPanel(); };
         timer.Tick += async (_, _) =>
@@ -125,6 +129,17 @@ internal sealed partial class Panel : Window
         var init = StartCore();
         if (!background) ShowPanel();
         await init;
+    }
+    void HidePanel()
+    {
+        // A hidden preferences page must not suspend the configured refresh timer.
+        if (editing && Connected)
+        {
+            operation?.Cancel();
+            operation = null;
+            Back();
+        }
+        Hide();
     }
     void ShowPanel()
     {
@@ -199,7 +214,7 @@ internal sealed partial class Panel : Window
         }
         catch (Exception e) { if (operation == task) note = Problem.Explain(e); }
         finally { if (operation == task) { operation = null; signingIn = false; if (!exiting) Draw(); } }
-        if (Connected && !exiting) { dirty = true; await LoadCatalog(); }
+        if (Connected && !exiting) { dirty = true; ShowPanel(); await LoadCatalog(); }
     }
 
     void Edit()

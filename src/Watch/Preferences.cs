@@ -134,6 +134,16 @@ internal sealed partial class Panel
     // Exercise the actual published WPF controls with isolated, deterministic sample data.
     public void Smoke()
     {
+        var targetName = "https://" + Guid.NewGuid().ToString("N") + ".invalid";
+        var example = new Session("synthetic-only", DateTimeOffset.FromUnixTimeSeconds(2000000000));
+        try
+        {
+            Vault.Store(targetName, example);
+            var result = Vault.Load(targetName);
+            if (result?.Token != example.Token || result.Expires != example.Expires) throw new InvalidOperationException("Session persistence failed");
+        }
+        finally { Vault.Clear(targetName); }
+        if (Vault.Load(targetName) != null) throw new InvalidOperationException("Session was not cleared");
         if (!demo || snapshot.Runs.Count != 15) throw new InvalidOperationException("Demo did not load");
         void Capture(string name)
         {
